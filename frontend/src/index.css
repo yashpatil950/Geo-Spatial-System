@@ -1,0 +1,67 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+html, body, #root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-feature-settings: "cv11", "ss01";
+}
+
+/* ---------- glassmorphism panels ---------- */
+.glass {
+  background: linear-gradient(180deg, rgba(23,28,38,0.85), rgba(15,18,26,0.78));
+  border: 1px solid rgba(148, 163, 184, 0.10);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.glass-strong {
+  background: linear-gradient(180deg, rgba(20,25,34,0.92), rgba(10,14,22,0.94));
+  border: 1px solid rgba(148, 163, 184, 0.12);
+  backdrop-filter: blur(18px);
+}
+
+/* ---------- soft scanline / grid background ---------- */
+.cmd-bg {
+  background-image:
+    radial-gradient(1200px circle at 10% -10%, rgba(34,211,238,0.10), transparent 50%),
+    radial-gradient(900px circle at 110% 110%, rgba(167,139,250,0.10), transparent 50%),
+    linear-gradient(180deg, #06080d 0%, #0a0d14 100%);
+}
+
+/* ---------- pulse ring ---------- */
+@keyframes ringPulse {
+  0%   { transform: scale(0.6); opacity: 0.9; }
+  100% { transform: scale(2.4); opacity: 0; }
+}
+.pulse-ring {
+  animation: ringPulse 1.6s ease-out infinite;
+}
+
+/* ---------- live feed item slide ---------- */
+@keyframes feedIn {
+  from { opacity: 0; transform: translateY(-6px) scale(0.985); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+.feed-in { animation: feedIn 280ms ease-out both; }
+
+/* ---------- subtle scrollbar ---------- */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(148,163,184,0.18); border-radius: 999px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(148,163,184,0.32); }
+
+/* ---------- mapbox attribution dark theme tweak ---------- */
+.mapboxgl-ctrl-attrib {
+  background: rgba(10,14,22,0.6) !important;
+  color: rgba(226,232,240,0.7) !important;
+}
+.mapboxgl-ctrl-attrib a { color: rgba(34,211,238,0.9) !important; }

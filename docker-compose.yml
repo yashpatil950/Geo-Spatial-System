@@ -1,0 +1,153 @@
+# Real-Time Geospatial Crash Risk Intelligence Platform
+# Full stack: PostGIS + Kafka + FastAPI + React/Mapbox + Stream simulator
+
+services:
+  postgis:
+    image: postgis/postgis:16-3.4
+    container_name: crashintel-postgis
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-geo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-geo}
+      POSTGRES_DB: ${POSTGRES_DB:-crashintel}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgis_data:/var/lib/postgresql/data
+      - ./backend/scripts/init_db.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-geo} -d ${POSTGRES_DB:-crashintel}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks: [crashnet]
+
+  zookeeper:
+    image: confluentinc/cp-zookeeper:7.6.0
+    container_name: crashintel-zookeeper
+    environment:
+      ZOOKEEPER_CLIENT_PORT: 2181
+      ZOOKEEPER_TICK_TIME: 2000
+    networks: [crashnet]
+
+  kafka:
+    image: confluentinc/cp-kafka:7.6.0
+    container_name: crashintel-kafka
+    depends_on: [zookeeper]
+    ports:
+      - "9092:9092"
+      - "29092:29092"
+    environment:
+      KAFKA_BROKER_ID: 1
+      KAFKA_ZOOKEEPER_CONNECT: zookeeper:2181
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,PLAINTEXT_HOST://0.0.0.0:29092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    healthcheck:
+      test: ["CMD-SHELL", "kafka-topics --bootstrap-server localhost:9092 --list"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [crashnet]
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: crashintel-backend
+    depends_on:
+      postgis:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: postgis
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-geo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-geo}
+      POSTGRES_DB: ${POSTGRES_DB:-crashintel}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      H3_RESOLUTION: ${H3_RESOLUTION:-7}
+      ML_MODEL_PATH: /app/app/ml/artifacts/severity_model.joblib
+      ML_FEATURE_SCHEMA_PATH: /app/app/ml/artifacts/feature_schema.json
+      CORS_ORIGINS: http://localhost:5173,http://localhost:3000
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend:/app
+      - ./data:/data
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    networks: [crashnet]
+
+  consumer:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: crashintel-consumer
+    depends_on:
+      backend:
+        condition: service_started
+      kafka:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: postgis
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-geo}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-geo}
+      POSTGRES_DB: ${POSTGRES_DB:-crashintel}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      H3_RESOLUTION: ${H3_RESOLUTION:-7}
+      ML_MODEL_PATH: /app/app/ml/artifacts/severity_model.joblib
+      ML_FEATURE_SCHEMA_PATH: /app/app/ml/artifacts/feature_schema.json
+      BACKEND_INGEST_URL: http://backend:8000/api/streaming/ingest
+    volumes:
+      - ./backend:/app
+    command: python -m app.streaming.consumer
+    restart: on-failure
+    networks: [crashnet]
+
+  producer:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: crashintel-producer
+    depends_on:
+      kafka:
+        condition: service_healthy
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      STREAM_RATE_HZ: ${STREAM_RATE_HZ:-4.0}
+      STREAM_REPLAY_MODE: ${STREAM_REPLAY_MODE:-accelerated}
+      STREAM_BATCH_SIZE: ${STREAM_BATCH_SIZE:-1}
+      DATA_PATH: /data/raw/us_accidents.csv
+    volumes:
+      - ./backend:/app
+      - ./data:/data
+    command: python -m app.streaming.producer
+    restart: on-failure
+    networks: [crashnet]
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE: http://localhost:8000
+        VITE_WS_BASE: ws://localhost:8000
+        VITE_MAPBOX_TOKEN: ${VITE_MAPBOX_TOKEN:-}
+    container_name: crashintel-frontend
+    ports:
+      - "5173:80"
+    depends_on: [backend]
+    networks: [crashnet]
+
+volumes:
+  postgis_data:
+
+networks:
+  crashnet:
+    driver: bridge
